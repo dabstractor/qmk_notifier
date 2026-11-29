@@ -141,6 +141,9 @@ size_t           get_host_callbacks_size(void);
         return _notifier_layer_map_##os##_size; \
     }
 
+void activate_layer(uint8_t layer);
+void deactivate_layer(void);
+
 // From QMK
 void raw_hid_receive(uint8_t* data, uint8_t length);
 void hid_notify(uint8_t* data, uint8_t length);
