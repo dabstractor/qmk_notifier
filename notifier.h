@@ -25,6 +25,13 @@ command_map_t* get_command_map(void);
 size_t get_command_map_size(void);
 layer_map_t* get_layer_map(void);
 size_t get_layer_map_size(void);
+// The last complete host context, "classname<GS>title", exactly as received
+// (empty before the first one). For other modules to match against with
+// match_pattern() — e.g. leader_layers.c's L_APP blocks.
+const char* notifier_current_context(void);
+// Glob match of pattern against message. A pattern with the GS delimiter must
+// match both halves (class and title); without it, only the class half.
+bool match_pattern(const char *pattern, const char *message, bool case_sensitive);
 // The OS selector — pushed from the keymap (§8.7). os_variant_t comes from
 // os_detection.h (included above). ONLY public OS entry point (§2 F8.2).
 void notifier_set_os(os_variant_t os);

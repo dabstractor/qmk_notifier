@@ -93,6 +93,10 @@ static void sanitize_string(char *str, size_t len) {
 #define MSG_BUFFER_SIZE 256
 // Buffer to accumulate incoming data.
 static char msg_buffer[MSG_BUFFER_SIZE];
+// The last complete "classname<GS>title", kept for notifier_current_context().
+static char current_context[MSG_BUFFER_SIZE];
+
+const char* notifier_current_context(void) { return current_context; }
 // Current write index into the buffer.
 static uint16_t msg_index = 0;
 // Overflow flag: once set, payload bytes are dropped until the next ETX clears a
@@ -967,6 +971,8 @@ void hid_notify(uint8_t *data, uint8_t length) {
                     // embedded NUL is stripped (PRD F2.3) rather than truncating the scan.
                     // sanitize_string NUL-terminates at write_ptr (<= str + msg_index).
                     sanitize_string(msg_buffer, (size_t)msg_index);
+                    strncpy(current_context, msg_buffer, sizeof(current_context) - 1);
+                    current_context[sizeof(current_context) - 1] = '\0';
                     match = process_full_message(msg_buffer);
                 }
             }
