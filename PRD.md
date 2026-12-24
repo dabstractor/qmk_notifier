@@ -425,6 +425,7 @@ removes any fixed cap on argument size (notably the callback-id list in
 | `0x03` | `SET_OS` | `[os_byte]` | `[ack]` (`1`=applied) |
 | `0x04` | *(reserved — VIA-coexist dispatch)* | — | — |
 | `0x05` | `APPLY_HOST_CONTEXT` | `[layer][flags][count][id0][id1]…` | `[ack]` (`1`=applied) |
+| `0x06` | `MOUSE_ACTIVITY` | `[kind]` | `[ack]` (`1`=keymap hook invoked, `0`=weak default ran) |
 
 **Field definitions:**
 - `proto_ver`: protocol version. `1` = a legacy string-only firmware (no typed
@@ -432,7 +433,9 @@ removes any fixed cap on argument size (notably the callback-id list in
   firmware.**
 - `feature_flags` bitmask: `0x01` = `APPLY_HOST_CONTEXT` supported; `0x02` =
   callback registry present (`DEFINE_HOST_CALLBACKS`); `0x04` = *(reserved)*
-  VIA-coexist dispatch.
+  VIA-coexist dispatch; `0x08` = `MOUSE_ACTIVITY` dispatch present (F18) —
+  advertised **unconditionally**: the dispatch always exists, so a board without a
+  keymap hook still advertises `0x08` (and acks `0` on the command itself).
 - `callback_count`: number of entries in the firmware's host-callback registry
   (`0` if none / not defined).
 - `board_rules_present`: `1` iff **any** board map (default or any
@@ -452,6 +455,29 @@ removes any fixed cap on argument size (notably the callback-id list in
 - `APPLY_HOST_CONTEXT.id…`: the **full desired enabled** host-callback id set;
   the firmware diffs against its current enabled set and calls `on_enable`/
   `on_disable` accordingly (disable-before-enable).
+- `MOUSE_ACTIVITY.kind`: bitflags — `0x01` = wheel-vertical, `0x02` =
+  wheel-horizontal, `0x04` = button-down (constants `NOTIFIER_MOUSE_WHEEL_V`,
+  `NOTIFIER_MOUSE_WHEEL_H`, `NOTIFIER_MOUSE_BUTTON` in `notifier.h`). The host
+  sends reserved bits as `0`; the firmware forwards `kind` **verbatim and never
+  rejects unknown bits** (forward-compat — future kinds need no firmware change).
+  The byte is consumed as a fixed 1-byte arg (`typed_fixed_arg_bytes`), so
+  `kind == 0x03` cannot terminate the frame early.
+
+**MOUSE_ACTIVITY (F18 — mod-tap assist flush).** The host sends one
+`MOUSE_ACTIVITY` per coalesced mouse event (wheel/button) so a keymap's mod-tap
+engine can flush pending taps (semantically ≡ an intervening keypress):
+`[0x81][0x9F][0xF0][0x06][kind][0x03]` → `[0x51][0x06][ack]` — a single
+32-byte report. The module ships **no tap/hold behavior** (it cannot know a
+keymap's engine); the only extension point is a **weak hook**,
+`void notifier_on_mouse_activity(uint8_t kind)` — plain prototype in
+`notifier.h`, weak no-op default in `notifier.c` (the §2 F7 weak-symbol pattern).
+A keymap opts in by defining the hook (e.g. calling its engine's flush); `kind`
+is forwarded verbatim. `ack=1` means a keymap override was invoked; `ack=0`
+means the weak default ran (no hook compiled in — the host treats the feature
+as a no-op but may keep sending). Like every typed command, `MOUSE_ACTIVITY`
+bypasses `process_full_message` (no board side effects), and legacy (proto-v1)
+firmware ignores it: the sanitizer allows only `0x20–0x7E`, so `0xF0`-led input
+is a harmless no-match.
 
 **Capability handshake & legacy fallback.** On device (re)connect the host sends
 `QUERY_INFO`:

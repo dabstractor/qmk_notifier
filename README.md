@@ -517,9 +517,9 @@ A second, separate gate validates the **receiver/dispatcher** side of the module
 ```
 
 This stub-compiles `notifier.c` once against the minimal `qmk_stubs/`, links it
-into **three** host test binaries, and runs all three:
+into **four** host test binaries, and runs all four:
 
-- **`test_notifier_dispatch`** (14 cases) — F4 delimiter matching, dispatcher
+- **`test_notifier_dispatch`** (16 cases) — F4 delimiter matching, dispatcher
   ordering, `hid_notify` reassembly, sanitization, acknowledgement, and NULL
   safety (the backward-compat canary).
 - **`test_notifier_os`** (31 cases) — the multi-OS map-selection (F8) and
@@ -535,6 +535,12 @@ into **three** host test binaries, and runs all three:
   (`clear_board`), callback-diff ordering (disable-before-enable),
   host-layer clear (`0xFF`), legacy-string/typed coexistence, non-magic
   discard, and multi-report typed reassembly.
+- **`test_notifier_mouse`** (22 cases) — the F18 `MOUSE_ACTIVITY` (0x06)
+  contract (mod-tap assist): verbatim `kind` dispatch (incl. `0x03`
+  ETX-collision and `0xFF` reserved bits), ack=1 with a hook override linked,
+  per-event (no-dedupe) hook invocation, and `feature_flags` bit `0x08`
+  advertised; the no-override ack=0 flavor lives in
+  `test_notifier_dispatch`.
 
 ### Current Test Status
 

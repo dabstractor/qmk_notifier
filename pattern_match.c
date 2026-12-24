@@ -277,13 +277,14 @@ bool pattern_match(const char *pattern, const char *str, bool case_sensitive) {
  * Reference: Russ Cox, "Regular Expression Matching Can Be Simple And Fast",
  * https://swtch.com/~rsc/regexp/regexp1.html  (see PRD §7.5, §7.9). */
 
-/* Pool sizing. nfa_compile() declares `State pool[NFA_MAX_STATES]` on its stack
- * (NOT static — the pool must be fresh each call so lastlist starts at 0).
+/* Pool sizing. nfa_match() keeps `State pool[NFA_MAX_STATES]` and its two lists in
+ * STATIC memory: at NFA_MAX_PATTERN 128 they are ~7 KB, and an RP2040's stack is
+ * 2 KB. Reuse is safe because nfa_compile zeroes lastlist on every state it hands out.
  * NFA_MAX_PATTERN is a per-target resource knob (PRD §7.9): the host/test build
  * uses a large default so the stress suites' multi-KB patterns fit; low-RAM AVR
  * QMK builds override it (e.g. `#define NFA_MAX_PATTERN 64` before #include in
- * notifier.c) to stay within the §7.9 "~6–8 KB" stack budget. State is ~32–40 B
- * on 64-bit, so each unit of NFA_MAX_PATTERN costs ~64–80 B of stack per call. */
+ * notifier.c) to stay within the §7.9 "~6–8 KB" budget. State is 20 B on a
+ * 32-bit MCU, so each unit of NFA_MAX_PATTERN costs ~56 B of RAM (more on 64-bit). */
 #ifndef NFA_MAX_PATTERN
 /* Per-target resource knob (PRD §7.9). Host/test default so the stress
  * suites' multi-KB patterns fit; low-RAM AVR QMK builds `#define NFA_MAX_PATTERN`
@@ -328,17 +329,17 @@ struct State {
                          (and nfa_gen starts at 0, so the very first closure works). */
 };
 
-/* The ONLY file-scope mutable variable. A monotonic generation tag bumped once
+/* The only file-scope mutable variable (nfa_match also has static work arrays). A monotonic generation tag bumped once
  * per simulation step (nfa_match) so the lastlist==nfa_gen guard de-dups the
  * epsilon-closure. Safe because the matcher is single-threaded in QMK (if
- * reentrancy were ever needed, keep the State arrays on the stack — §7.9).
+ * reentrancy were ever needed, nfa_match's arrays would have to become per-call again — §7.9).
  * Consumed by nfa_addstate (read) and nfa_match (bumped once per phase). */
 static int nfa_gen = 0;
 
 /* ===== P1.M2.T1.S2: nfa_compile() — Thompson construction =====
  * Compile a processed-pattern byte string (process_escapes output, P1.M1.T2.S1)
  * into a State pool via Thompson construction. The caller (nfa_match,
- * P1.M2.T2.S2) allocates `State pool[NFA_MAX_STATES]` on its stack and passes it
+ * P1.M2.T2.S2) owns the static `State pool[NFA_MAX_STATES]` and passes it
  * in; we fill it and return the start state.
  *
  * WHY A COMPILED NFA (not backtracking): the previous engine backtracked and went
@@ -415,7 +416,7 @@ static State *nfa_compile(const char *pat, State *pool, int *nstates_out) {
     State *m = NEW(); m->op = OP_MATCH;           /* accepting state */
     *tail = m;
 
-    /* Zero lastlist on every allocated state. The pool is stack-fresh, but this is
+    /* Zero lastlist on every allocated state. The pool is reused between calls, so this is
      * mandatory: nfa_gen starts at 0 and the simulator's FIRST epsilon-closure
      * (nfa_addstate) guards on lastlist == nfa_gen (== 0); zeroing guarantees no
      * state is wrongly pre-marked. PRD §7.5: "Zero lastlist on every allocated
@@ -579,14 +580,14 @@ static int nfa_has_match(State **list, int n) {
 static bool nfa_match(const char *pattern, const char *str,
                       const char *string_start, bool case_sensitive,
                       bool full_match) {
-    State pool[NFA_MAX_STATES];
+    static State pool[NFA_MAX_STATES];   /* static: too big for an MCU stack; single-threaded */
     int nstates;
     State *start = nfa_compile(pattern, pool, &nstates);
     if (!start) return full_match ? (*str == '\0') : true;   /* defensive guard (GOTCHA-2) */
     (void)nstates;
 
-    State *clist_buf[NFA_MAX_STATES];
-    State *nlist_buf[NFA_MAX_STATES];
+    static State *clist_buf[NFA_MAX_STATES];
+    static State *nlist_buf[NFA_MAX_STATES];
     State **clist = clist_buf, **nlist = nlist_buf;
     int cn = 0, nn;
     size_t abspos = (size_t)(str - string_start);            /* absolute offset (PRD §13 #10) */
